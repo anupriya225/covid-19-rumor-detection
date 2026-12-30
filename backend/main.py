@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Optional
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from pathlib import Path
+from fastapi.responses import FileResponse
 
 from db import (
     create_token,
@@ -375,3 +377,39 @@ def assistant(req: AssistantRequest):
             "💡 *Tip:* Type `verify: <your tweet text>` to run a quick live XGBoost check right here!"
         )
     }
+# ---------- React Frontend ----------
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "dist"
+
+
+@app.get("/", include_in_schema=False)
+def serve_frontend():
+    index_file = FRONTEND_DIST / "index.html"
+
+    if not index_file.exists():
+        raise HTTPException(
+            status_code=500,
+            detail="Frontend build not found. Please check the dist folder."
+        )
+
+    return FileResponse(index_file)
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_react_routes(full_path: str):
+    # Keep unknown API routes as API 404 responses
+    if full_path.startswith(("api/", "docs", "redoc", "openapi.json")):
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    requested_file = (FRONTEND_DIST / full_path).resolve()
+
+    # Serve existing frontend assets such as JS, CSS and images
+    if requested_file.is_relative_to(FRONTEND_DIST.resolve()) and requested_file.is_file():
+        return FileResponse(requested_file)
+
+    # Return React homepage for frontend routes
+    index_file = FRONTEND_DIST / "index.html"
+
+    if index_file.exists():
+        return FileResponse(index_file)
+
+    raise HTTPException(status_code=404, detail="Frontend not found")
